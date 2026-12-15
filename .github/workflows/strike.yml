@@ -1,0 +1,110 @@
+name: Cloud Strike Executor
+
+on:
+  schedule:
+    - cron: "25,27,29 0,8,16 * * *"
+  workflow_dispatch:
+    inputs:
+      epoch:
+        description: Target epoch timestamp
+        required: false
+        default: ""
+      dry_run:
+        description: Dry run only
+        required: false
+        default: "true"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloud-strike-executor
+  cancel-in-progress: false
+
+jobs:
+  gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      should_run: ${{ steps.gate.outputs.should_run }}
+    steps:
+      - name: Check the target window
+        id: gate
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" != "schedule" ]; then
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if node -e "const b=1784306012,p=28800,n=Math.floor(Date.now()/1000),nx=b+(Math.floor((n-b)/p)+1)*p,r=nx-n; console.log({nx,r}); process.exit(r<=600&&r>=30?0:2);"; then
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "should_run=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  strike:
+    needs: gate
+    if: needs.gate.outputs.should_run == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    steps:
+      - name: Checkout private execution source
+        uses: actions/checkout@v5
+        with:
+          repository: helloaisvg/robinhood-inverse-race
+          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          path: race
+          persist-credentials: false
+      - name: Tune Linux and compile C striker
+        shell: bash
+        working-directory: race
+        run: |
+          set -euo pipefail
+          sudo sysctl -w net.ipv4.tcp_slow_start_after_idle=0 || true
+          sudo sysctl -w net.ipv4.tcp_low_latency=1 || true
+          sudo sysctl -w net.ipv4.tcp_tw_reuse=1 || true
+          sudo sysctl -w net.core.busy_poll=50 || true
+          sudo sysctl -w net.core.busy_read=50 || true
+          gcc -O3 -pthread tools/striker.c -lssl -lcrypto -o /tmp/striker
+          sudo setcap cap_sys_nice,cap_ipc_lock=+ep /tmp/striker || true
+      - name: Install Foundry cast
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL --max-time 30 https://foundry.paradigm.xyz | bash
+          timeout 120s "$HOME/.config/.foundry/bin/foundryup" || (sleep 3 && timeout 120s "$HOME/.config/.foundry/bin/foundryup")
+      - name: Write execution secrets
+        shell: bash
+        working-directory: race
+        env:
+          WALLETS_1: ${{ secrets.PRIVATE_WALLETS_1 }}
+          WALLETS_2: ${{ secrets.PRIVATE_WALLETS_2 }}
+          WALLETS_3: ${{ secrets.PRIVATE_WALLETS_3 }}
+        run: |
+          set -euo pipefail
+          mkdir -p .secrets
+          printf "%s" "$WALLETS_1" "$WALLETS_2" "$WALLETS_3" > .secrets/robin_race_wallets.json
+          chmod 600 .secrets/robin_race_wallets.json
+      - name: Execute cloud lane ${{ matrix.lane }}
+        shell: bash
+        working-directory: race
+        env:
+          ROBIN_ARB_ADDRESS: "0xa6f69e11fba12b05b368ed82c1463d0847afe816"
+          ROBIN_EPOCH: ${{ inputs.epoch }}
+          ROBIN_DRY_RUN: ${{ github.event_name == 'schedule' && '0' || (inputs.dry_run == 'true' && '1' || '0') }}
+          ROBIN_LANE_ID: ${{ matrix.lane }}
+          ROBIN_LANE_TOTAL: "20"
+          ROBIN_SLOT_COUNT: "9"
+          STRIKER_BIN: "/tmp/striker"
+          BLOCKRAZOR_TOKEN: ${{ secrets.BLOCKRAZOR_TOKEN }}
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/.config/.foundry/bin:$PATH"
+          timeout 600s node tools/turbo-strike.mjs
