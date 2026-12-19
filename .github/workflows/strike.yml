@@ -62,6 +62,27 @@ jobs:
           token: ${{ secrets.PRIVATE_REPO_TOKEN }}
           path: race
           persist-credentials: false
+      - name: Lock chrony clock
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y chrony
+          sudo systemctl disable --now systemd-timesyncd || true
+          sudo systemctl stop chrony || true
+          sudo tee /etc/chrony/chrony.conf >/dev/null <<'EOF'
+          server time.cloudflare.com iburst minpoll 4 maxpoll 4
+          server 162.159.200.1 iburst minpoll 4 maxpoll 4
+          driftfile /var/lib/chrony/chrony.drift
+          makestep 0.0001 3
+          rtcsync
+          logdir /var/log/chrony
+          EOF
+          sudo systemctl enable --now chrony
+          sudo chronyc waitsync 60 0.0005 1 0.2
+          offset_s="$(chronyc tracking | awk '/^System time/ {print $4}')"
+          awk -v x="$offset_s" 'BEGIN { if (x < 0) x = -x; if (x > 0.001) exit 1 }'
+          chronyc tracking
       - name: Tune Linux and compile C striker
         shell: bash
         working-directory: race
@@ -99,6 +120,7 @@ jobs:
           ROBIN_ARB_ADDRESS: "0xa6f69e11fba12b05b368ed82c1463d0847afe816"
           ROBIN_EPOCH: ${{ inputs.epoch }}
           ROBIN_DRY_RUN: ${{ github.event_name == 'schedule' && '0' || (inputs.dry_run == 'true' && '1' || '0') }}
+          ROBIN_STABLE_CHRONY: "1"
           ROBIN_LANE_ID: ${{ matrix.lane }}
           ROBIN_LANE_TOTAL: "20"
           ROBIN_SLOT_COUNT: "9"
