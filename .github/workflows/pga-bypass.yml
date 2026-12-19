@@ -88,7 +88,7 @@ jobs:
           RACE1_PGA_ARB_TIP: "1000000"
           RACE1_PGA_ARB_MAX_FEE: "40000000"
           RACE1_PGA_FLOOD_COUNT: "12000"
-          RACE1_PGA_FLOOD_SESSION_COUNT: "60"
+          RACE1_PGA_FLOOD_SESSION_COUNT: "40"
         run: |
           set -euo pipefail
           export PATH="$HOME/.config/.foundry/bin:$PATH"
