@@ -1,0 +1,102 @@
+name: Race1 PGA Bypass
+
+on:
+  schedule:
+    - cron: "25 0,8,16 * * *"
+  workflow_dispatch:
+    inputs:
+      epoch:
+        description: Target epoch timestamp
+        required: false
+        default: ""
+      preflight:
+        description: Sign and connect only
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: race1-pga-bypass
+  cancel-in-progress: false
+
+jobs:
+  strike:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout private execution source
+        uses: actions/checkout@v5
+        with:
+          repository: helloaisvg/robinhood-inverse-race
+          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          path: race
+          persist-credentials: false
+      - name: Lock chrony clock
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y chrony
+          sudo systemctl disable --now systemd-timesyncd || true
+          sudo systemctl stop chrony || true
+          sudo tee /etc/chrony/chrony.conf >/dev/null <<'EOF'
+          server time.cloudflare.com iburst minpoll 4 maxpoll 4
+          server 162.159.200.1 iburst minpoll 4 maxpoll 4
+          server time.google.com iburst minpoll 4 maxpoll 4
+          server time.aws.com iburst minpoll 4 maxpoll 4
+          server time.apple.com iburst minpoll 4 maxpoll 4
+          pool pool.ntp.org iburst minpoll 4 maxpoll 4
+          driftfile /var/lib/chrony/chrony.drift
+          makestep 0.0001 3
+          rtcsync
+          logdir /var/log/chrony
+          EOF
+          sudo systemctl enable --now chrony
+          sudo chronyc waitsync 300 0.01 50 0.2
+          sudo chronyc makestep
+          sudo chronyc waitsync 300 0.01 50 0.2
+          chronyc tracking
+      - name: Install Foundry cast
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL --max-time 30 https://foundry.paradigm.xyz | bash
+          timeout 120s "$HOME/.config/.foundry/bin/foundryup" || (sleep 3 && timeout 120s "$HOME/.config/.foundry/bin/foundryup")
+      - name: Write execution secrets
+        shell: bash
+        working-directory: race
+        env:
+          WALLETS_1: ${{ secrets.PRIVATE_WALLETS_1 }}
+          WALLETS_2: ${{ secrets.PRIVATE_WALLETS_2 }}
+          WALLETS_3: ${{ secrets.PRIVATE_WALLETS_3 }}
+        run: |
+          set -euo pipefail
+          mkdir -p .secrets
+          printf "%s" "$WALLETS_1" "$WALLETS_2" "$WALLETS_3" > .secrets/robin_race_wallets.json
+          chmod 600 .secrets/robin_race_wallets.json
+      - name: Execute race1 PGA bypass
+        shell: bash
+        working-directory: race
+        env:
+          RACE1_STABLE_CLOCK: "1"
+          RACE1_TARGET_EPOCH: ${{ inputs.epoch }}
+          RACE1_PREFLIGHT: ${{ github.event_name == 'schedule' && '0' || (inputs.preflight && '1' || '0') }}
+          RACE1_PGA_GATE_TIP: "500000000"
+          RACE1_PGA_ARB_TIP: "1000000"
+          RACE1_PGA_ARB_MAX_FEE: "40000000"
+          RACE1_PGA_FLOOD_COUNT: "4000"
+          RACE1_PGA_FLOOD_SESSION_COUNT: "40"
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/.config/.foundry/bin:$PATH"
+          args=()
+          if [ -n "${RACE1_TARGET_EPOCH:-}" ]; then
+            args+=(--epoch "$RACE1_TARGET_EPOCH")
+          fi
+          if [ "${RACE1_PREFLIGHT:-0}" = "1" ]; then
+            args+=(--preflight)
+          fi
+          timeout 900s node tools/nitro-pga-epoch-shot.mjs "${args[@]}"
