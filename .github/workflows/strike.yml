@@ -73,13 +73,19 @@ jobs:
           sudo tee /etc/chrony/chrony.conf >/dev/null <<'EOF'
           server time.cloudflare.com iburst minpoll 4 maxpoll 4
           server 162.159.200.1 iburst minpoll 4 maxpoll 4
+          server time.google.com iburst minpoll 4 maxpoll 4
+          server time.aws.com iburst minpoll 4 maxpoll 4
+          server time.apple.com iburst minpoll 4 maxpoll 4
+          pool pool.ntp.org iburst minpoll 4 maxpoll 4
           driftfile /var/lib/chrony/chrony.drift
           makestep 0.0001 3
           rtcsync
           logdir /var/log/chrony
           EOF
           sudo systemctl enable --now chrony
-          sudo chronyc waitsync 60 0.0005 1 0.2
+          sudo chronyc waitsync 300 0.01 1 0.2
+          sudo chronyc makestep
+          sudo chronyc waitsync 300 0.0005 1 0.2
           offset_s="$(chronyc tracking | awk '/^System time/ {print $4}')"
           awk -v x="$offset_s" 'BEGIN { if (x < 0) x = -x; if (x > 0.001) exit 1 }'
           chronyc tracking
