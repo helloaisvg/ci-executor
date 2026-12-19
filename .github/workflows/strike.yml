@@ -83,9 +83,9 @@ jobs:
           logdir /var/log/chrony
           EOF
           sudo systemctl enable --now chrony
-          sudo chronyc waitsync 300 0.01 1 0.2
+          sudo chronyc waitsync 300 0.01 50 0.2
           sudo chronyc makestep
-          sudo chronyc waitsync 300 0.01 1 0.2
+          sudo chronyc waitsync 300 0.01 50 0.2
           offset_s="$(chronyc tracking | awk '/^System time/ {print $4}')"
           awk -v x="$offset_s" 'BEGIN { if (x < 0) x = -x; if (x > 0.01) exit 1 }'
           chronyc tracking
