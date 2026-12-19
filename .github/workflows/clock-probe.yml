@@ -1,0 +1,45 @@
+name: Clock Probe
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  chrony:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Install and configure chrony
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y chrony
+          sudo systemctl disable --now systemd-timesyncd || true
+          sudo systemctl stop chrony || true
+          sudo tee /etc/chrony/chrony.conf >/dev/null <<'EOF'
+          server time.cloudflare.com iburst minpoll 4 maxpoll 4
+          server 162.159.200.1 iburst minpoll 4 maxpoll 4
+          driftfile /var/lib/chrony/chrony.drift
+          makestep 0.001 3
+          rtcsync
+          logdir /var/log/chrony
+          EOF
+          sudo systemctl enable --now chrony
+          sudo chronyc waitsync 60 0.001 1 0.2
+          echo 'TRACKING'
+          chronyc tracking
+          echo 'SOURCES'
+          chronyc sources -v
+          echo 'SOURCESTATS'
+          chronyc sourcestats -v
+      - name: Measure lock stability
+        shell: bash
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 20); do
+            chronyc tracking | awk -v n="$i" '/^System time/ {gsub(/[^0-9.+-]/, "", $4); print n, $4}'
+            sleep 0.1
+          done
