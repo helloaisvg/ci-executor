@@ -1,8 +1,6 @@
 name: Race1 PGA Bypass
 
 on:
-  schedule:
-    - cron: "25 0,8,16 * * *"
   workflow_dispatch:
     inputs:
       epoch:
@@ -86,7 +84,8 @@ jobs:
           RACE1_PREFLIGHT: ${{ github.event_name == 'schedule' && '0' || (inputs.preflight && '1' || '0') }}
           RACE1_PGA_GATE_TIP: "500000000"
           RACE1_PGA_ARB_TIP: "1000000"
-          RACE1_PGA_ARB_MAX_FEE: "40000000"
+          RACE1_PGA_ARB_MAX_FEE: "100000000"
+          RACE1_PGA_BOOST_MAX_FEE: "100000000"
           RACE1_PGA_FLOOD_COUNT: "12000"
           RACE1_PGA_FLOOD_SESSION_COUNT: "120"
         run: |
