@@ -86,8 +86,9 @@ jobs:
           RACE1_PGA_ARB_TIP: "1000000"
           RACE1_PGA_ARB_MAX_FEE: "100000000"
           RACE1_PGA_BOOST_MAX_FEE: "100000000"
-          RACE1_PGA_FLOOD_COUNT: "12000"
-          RACE1_PGA_FLOOD_SESSION_COUNT: "120"
+          RACE1_PGA_FILLER_WALLET_START: "10"
+          RACE1_PGA_FILLER_WALLET_END: "224"
+          RACE1_PGA_FILLER_LEVELS: "21"
         run: |
           set -euo pipefail
           export PATH="$HOME/.config/.foundry/bin:$PATH"
